@@ -24,7 +24,6 @@ from app.tools.log_summary import get_log_summary
 from app.tools.search_logs import search_logs
 from app.tools.top_error_paths import get_top_error_paths
 from app.tools.slow_requests import get_slow_requests
-from app.tools.trace_lookup import get_trace_timeline
 from app.ai.tool_executor import execute_tool
 from app.ai.orchestrator import run_ai_chat
 from app.api.reports import router as report_router
@@ -83,7 +82,7 @@ def latest_event(index: str = "app-logs-*"):
     except HTTPException:
         raise
     except Exception as exc:
-        return HTTPException(
+        raise HTTPException(
             status_code=500,
             detail=str(exc)
         )
@@ -97,10 +96,6 @@ def search_logs_endpoint(
     status_code: int | None = None,
     path: str | None = None,
     keyword: str | None = None,
-    trace_id: str | None = None,
-    service_name: str | None = None,
-    step_name: str | None = None,
-    log_level: str | None = None,
     limit: int = 20,
     offset: int = 0,
 ):
@@ -115,42 +110,12 @@ def search_logs_endpoint(
             status_code=status_code,
             path=path,
             keyword=keyword,
-            trace_id=trace_id,
-            service_name=service_name,
-            step_name=step_name,
-            log_level=log_level,
             limit=limit,
             offset=offset,
         )
     except HTTPException:
         raise
     except (ValueError, ValidationError) as exc:
-        raise HTTPException(
-            status_code=400,
-            detail=str(exc)
-        )
-    except Exception as exc:
-        raise HTTPException(
-            status_code=500,
-            detail=str(exc)
-        )
-
-
-@app.get("/api/tools/trace-lookup")
-def trace_lookup_endpoint(
-    trace_id: str,
-    index: str = "app-logs-*",
-    limit: int = 100,
-):
-    try:
-        return get_trace_timeline(
-            trace_id=trace_id,
-            index=index,
-            limit=limit,
-        ) 
-    except HTTPException:
-        raise
-    except ValueError as exc:
         raise HTTPException(
             status_code=400,
             detail=str(exc)
@@ -185,7 +150,7 @@ def log_summary_endpoint(
             detail=str(exc)
         )
     except Exception as exc:
-        return HTTPException(
+        raise HTTPException(
             status_code=500,
             detail=str(exc)
         )

@@ -20,7 +20,6 @@ ALLOWED_CATEGORIES = {
     "business_4xx",
     "server_5xx",
     "unclassified_4xx",
-    "error_logs",
 }
 
 
@@ -75,30 +74,8 @@ def build_error_filter(
             }
         }
 
-    if category == "error_logs":
-        return {
-            "bool": {
-                "should": [
-                    {"term": {"log_level.keyword": "ERROR"}},
-                    {"term": {"log_level": "ERROR"}},
-                    {"term": {"log_level": "error"}},
-                ],
-                "minimum_should_match": 1,
-            }
-        }
-
-    # all_errors (Dual-Mode: HTTP 4xx-5xx ATAU Log Level ERROR)
-    return {
-        "bool": {
-            "should": [
-                {"range": {"status_code": {"gte": 400, "lt": 600}}},
-                {"term": {"log_level.keyword": "ERROR"}},
-                {"term": {"log_level": "ERROR"}},
-                {"term": {"log_level": "error"}},
-            ],
-            "minimum_should_match": 1,
-        }
-    }
+    # all_errors = HTTP 4xx + 5xx
+    return {"range": {"status_code": {"gte": 400, "lt": 600}}}
 
 
 def get_error_peak_hours(
@@ -107,7 +84,6 @@ def get_error_peak_hours(
     category: str = "all_errors",
     status_code: int | None = None,
     path: str | None = None,
-    service_name: str | None = None,
     window_hours: int = 1,
 ) -> dict:
     index = validate_index_pattern(index)
@@ -132,26 +108,7 @@ def get_error_peak_hours(
     ]
 
     if path is not None:
-        filters.append({
-            "bool": {
-                "should": [
-                    {"match": {"request_path": path}},
-                    {"match": {"service_name": path}},
-                ],
-                "minimum_should_match": 1,
-            }
-        })
-
-    if service_name is not None:
-        filters.append({
-            "bool": {
-                "should": [
-                    {"term": {"service_name.keyword": service_name}},
-                    {"match": {"service_name": service_name}},
-                ],
-                "minimum_should_match": 1,
-            }
-        })
+        filters.append({"match": {"request_path": path}})
 
     query: dict[str, Any] = {"bool": {"filter": filters}}
 
@@ -184,13 +141,18 @@ def get_error_peak_hours(
 
     buckets = result["aggregations"]["hourly"]["buckets"]
 
+    effective_end = (
+        time_range.end + timedelta(seconds=1)
+        if time_range.end.minute == 59 and time_range.end.second == 59
+        else time_range.end
+    )
+
     hourly_data = []
     for bucket in buckets:
         start = datetime.fromisoformat(bucket["key_as_string"])
         end = start + timedelta(hours=1)
 
-        # Hanya sertakan jam utuh yang berada dalam batas time_range
-        if start < time_range.start or end > time_range.end:
+        if start < time_range.start or end > effective_end:
             continue
 
         total = bucket["doc_count"]
@@ -215,7 +177,6 @@ def get_error_peak_hours(
     for i in range(len(hourly_data) - window_hours + 1):
         chunk = hourly_data[i : i + window_hours]
 
-        # Pastikan jendela terdiri dari jam-jam berurutan
         if chunk[-1]["_dt_end"] - chunk[0]["_dt_start"] != timedelta(hours=window_hours):
             continue
 
@@ -235,22 +196,12 @@ def get_error_peak_hours(
             "error_rate_percent": w_rate,
         })
 
-    # Urutkan berdasarkan jumlah error terbanyak.
-    # Jika sama, pilih jam yang lebih awal.
     ranked_windows = sorted(
-        [
-            w for w in windows
-            if w["error_count"] > 0
-        ],
-        key=lambda w: (
-            -w["error_count"],
-            w["start"],
-        ),
+        [w for w in windows if w["error_count"] > 0],
+        key=lambda w: (-w["error_count"], w["start"]),
     )
 
-    total_matching_errors = sum(
-        h["error_count"] for h in hourly_data
-    )
+    total_matching_errors = sum(h["error_count"] for h in hourly_data)
 
     return {
         "index": index,
@@ -264,13 +215,8 @@ def get_error_peak_hours(
             "category": category,
             "status_code": status_code,
             "path": path,
-            "service_name": service_name,
         },
         "total_matching_errors": total_matching_errors,
-        "peak_time_range": (
-            ranked_windows[0]
-            if ranked_windows
-            else None
-        ),
+        "peak_time_range": ranked_windows[0] if ranked_windows else None,
         "top_time_ranges": ranked_windows[:5],
     }

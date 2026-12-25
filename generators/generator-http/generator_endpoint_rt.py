@@ -24,6 +24,9 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from typing import List, Optional, Tuple
 
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_OUTPUT = str(PROJECT_ROOT / "logs" / "application.log")
+
 JAKARTA_TZ = timezone(timedelta(hours=7))
 
 MONTHS = {
@@ -310,8 +313,8 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--output",
-        default="logs/application.log",
-        help="Lokasi file output log (default: logs/application.log)",
+        default=DEFAULT_OUTPUT,
+        help=f"Lokasi file output log (default: {DEFAULT_OUTPUT})",
     )
     parser.add_argument(
         "--interval",

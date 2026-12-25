@@ -9,9 +9,9 @@ from app.tools.validators import (
 )
 from app.tools.time_utils import to_wib_iso, to_wib_str
 
+
 SOURCE_FIELDS = [
     "@timestamp",
-    # HTTP Fields
     "ip_addr",
     "http_method",
     "request_path",
@@ -20,18 +20,6 @@ SOURCE_FIELDS = [
     "request_size",
     "response_time",
     "user_agent",
-    # Microservice APM / Tracing Fields
-    "trace_id",
-    "service_name",
-    "service_version",
-    "step_name",
-    "perf_action",
-    "duration_ms",
-    "is_execution_metric",
-    "caller_class",
-    "caller_method",
-    "caller_line",
-    "log_level",
     "message",
 ]
 
@@ -56,7 +44,6 @@ def get_slow_requests(
 
     es = get_es_client()
 
-    # 1. Filter rentang waktu dasar
     filters: list[dict[str, Any]] = [
         {
             "range": {
@@ -66,56 +53,30 @@ def get_slow_requests(
                 }
             }
         },
-        # Cari dokumen yang memiliki salah satu metrik latensi valid:
-        # 1. HTTP Lama: memiliki field response_time
-        # 2. Microservice Baru: memiliki duration_ms DAN (is_execution_metric="true" atau perf_action="End")
-        #    Penting: Baris 'Start' (misal Start [29998 ms]) adalah sisa timeout budget, BUKAN durasi eksekusi!
         {
-            "bool": {
-                "should": [
-                    {"exists": {"field": "response_time"}},
-                    {
-                        "bool": {
-                            "filter": [
-                                {"exists": {"field": "duration_ms"}},
-                                {
-                                    "bool": {
-                                        "should": [
-                                            {"term": {"is_execution_metric.keyword": "true"}},
-                                            {"term": {"is_execution_metric": "true"}},
-                                            {"term": {"perf_action.keyword": "End"}},
-                                            {"term": {"perf_action": "End"}},
-                                        ],
-                                        "minimum_should_match": 1,
-                                    }
-                                },
-                            ]
-                        }
-                    },
-                ],
-                "minimum_should_match": 1,
+            "exists": {
+                "field": "response_time"
             }
         },
     ]
 
-    # 2. Filter ambang batas minimal durasi jika ditentukan
     if min_response_time is not None:
         filters.append(
             {
-                "bool": {
-                    "should": [
-                        {"range": {"response_time": {"gte": min_response_time}}},
-                        {"range": {"duration_ms": {"gte": min_response_time}}},
-                    ],
-                    "minimum_should_match": 1,
+                "range": {
+                    "response_time": {
+                        "gte": min_response_time
+                    }
                 }
             }
         )
 
-    query = {"bool": {"filter": filters}}
+    query = {
+        "bool": {
+            "filter": filters
+        }
+    }
 
-    # 3. Pengurutan dual-mode:
-    # Memprioritaskan field yang tersedia tanpa error jika salah satu tidak ada
     result = es.search(
         index=search_index,
         from_=offset,
@@ -124,22 +85,13 @@ def get_slow_requests(
         query=query,
         sort=[
             {
-                "duration_ms": {
-                    "order": "desc",
-                    "unmapped_type": "long",
-                    "missing": "_last",
-                }
-            },
-            {
                 "response_time": {
-                    "order": "desc",
-                    "unmapped_type": "float",
-                    "missing": "_last",
+                    "order": "desc"
                 }
             },
             {
                 "@timestamp": {
-                    "order": "desc",
+                    "order": "desc"
                 }
             },
         ],
@@ -147,29 +99,15 @@ def get_slow_requests(
     )
 
     hits = result["hits"]["hits"]
-    total_matches = result["hits"]["total"]["value"]
+    total_matches = (
+        result["hits"]["total"]["value"]
+        if isinstance(result["hits"]["total"], dict)
+        else result["hits"]["total"]
+    )
 
     events = []
     for hit in hits:
         source = hit["_source"]
-
-        # Normalisasi graceful fallback:
-        # Jika duration_ms ada tapi response_time belum ada, isi response_time
-        # agar konsumen lama tidak null.
-        dur = source.get("duration_ms")
-        resp = source.get("response_time")
-        effective_duration = dur if dur is not None else resp
-
-        if resp is None and dur is not None:
-            source["response_time"] = dur
-
-        # Jika request_path kosong tapi service_name ada, isi identifier
-        service = source.get("service_name")
-        step = source.get("step_name")
-        if not source.get("request_path") and service:
-            source["request_path"] = f"/{service}->{step}" if step else f"/{service}"
-
-        source["effective_duration_ms"] = effective_duration
         if "@timestamp" in source:
             source["timestamp_wib"] = to_wib_str(source["@timestamp"])
             source["@timestamp"] = to_wib_iso(source["@timestamp"])
@@ -191,7 +129,9 @@ def get_slow_requests(
             "count_returned": len(events),
             "has_more": offset + len(events) < total_matches,
             "next_offset": (
-                offset + len(events) if offset + len(events) < total_matches else None
+                offset + len(events)
+                if offset + len(events) < total_matches
+                else None
             ),
         },
         "slow_requests": events,

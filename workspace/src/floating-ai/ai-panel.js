@@ -24,27 +24,27 @@ export function initAiChat() {
   const SUGGESTIONS = [
     {
       label: "Ringkasan Log",
-      prompt: "Berikan ringkasan log dan metrik utama pada index aktif.",
+      prompt: "Berikan ringkasan traffic dan error rate HTTP pada index aktif.",
       autoSubmit: true,
     },
     {
-      label: "Analisis Error",
-      prompt: "Analisis error log atau HTTP 5xx terbaru pada index aktif.",
+      label: "Analisis Error 5xx",
+      prompt: "Analisis endpoint dengan HTTP 5xx terbanyak pada index aktif.",
+      autoSubmit: true,
+    },
+    {
+      label: "Detail Error 4xx",
+      prompt: "Analisis breakdown Technical 4xx vs Business 4xx pada index aktif.",
       autoSubmit: true,
     },
     {
       label: "Cek Request Lambat",
-      prompt: "Tampilkan request atau step eksekusi yang lambat (high duration/latency).",
+      prompt: "Tampilkan request HTTP yang paling lambat (response_time tertinggi) pada index aktif.",
       autoSubmit: true,
     },
     {
-      label: "Lacak Trace ID",
-      prompt: "Lacak alur transaksi untuk trace_id: ",
-      autoSubmit: false,
-    },
-    {
-      label: "Cari Event ERROR",
-      prompt: "Cari log level ERROR terbaru beserta detail exception atau caller method-nya.",
+      label: "Jam Puncak Error",
+      prompt: "Jam berapa puncak error HTTP terjadi pada index aktif?",
       autoSubmit: true,
     },
   ];

@@ -9,7 +9,6 @@ from app.tools.log_summary import get_log_summary
 from app.tools.top_error_paths import get_top_error_paths
 from app.tools.slow_requests import get_slow_requests
 from app.tools.error_peak_hours import get_error_peak_hours
-from app.tools.trace_lookup import get_trace_timeline
 
 
 def _opt(arguments: dict[str, Any], key: str, default: Any) -> Any:
@@ -65,29 +64,14 @@ def execute_tool(
 
     elif tool_name == "search_logs":
         time_range = build_time_range(arguments)
-        raw_trace = arguments.get("trace_id")
         return search_logs(
             index=index,
             time_range=time_range,
             status_code=arguments.get("status_code"),
             path=arguments.get("path"),
             keyword=arguments.get("keyword"),
-            trace_id=str(raw_trace) if raw_trace is not None else None,
-            service_name=arguments.get("service_name"),
-            step_name=arguments.get("step_name"),
-            log_level=arguments.get("log_level"),
             limit=_opt(arguments, "limit", 20),
             offset=_opt(arguments, "offset", 0),
-        )
-
-    elif tool_name == "trace_lookup":
-        raw_trace = arguments.get("trace_id")
-        if raw_trace is None or not str(raw_trace).strip():
-            raise ValueError("Tool 'trace_lookup' membutuhkan parameter 'trace_id'.")
-        return get_trace_timeline(
-            trace_id=str(raw_trace).strip(),
-            index=index,
-            limit=_opt(arguments, "limit", 100),
         )
 
     elif tool_name == "get_log_summary":
@@ -124,7 +108,6 @@ def execute_tool(
             category=_opt(arguments, "category", "all_errors"),
             status_code=arguments.get("status_code"),
             path=arguments.get("path"),
-            service_name=arguments.get("service_name"),
             window_hours=_opt(arguments, "window_hours", 1),
         )
 
